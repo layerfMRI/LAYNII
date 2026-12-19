@@ -23,7 +23,7 @@ int main(int argc, char * argv[]) {
     char *fout = NULL ;
     char *fin = NULL;
     int ac;
-    uint64_t trial_dur;
+    uint64_t trial_dur = 0;
     if (argc < 2) return show_help();
 
     // Process user options
@@ -42,7 +42,13 @@ int main(int argc, char * argv[]) {
                 fprintf(stderr, "** missing argument for -trialdur\n");
                 return 1;
             }
-            trial_dur = atof(argv[ac]);
+            char *end;
+            const long long duration = strtoll(argv[ac], &end, 10);
+            if (duration <= 0 || *end != '\0') {
+                fprintf(stderr, "** -trialdur must be a positive integer\n");
+                return 1;
+            }
+            trial_dur = duration;
         } else if (!strcmp(argv[ac], "-output")) {
             if (++ac >= argc) {
                 fprintf(stderr, "** missing argument for -output\n");
@@ -57,6 +63,10 @@ int main(int argc, char * argv[]) {
 
     if (!fin) {
         fprintf(stderr, "** missing option '-input'\n");
+        return 1;
+    }
+    if (!trial_dur) {
+        fprintf(stderr, "** missing option '-trialdur'\n");
         return 1;
     }
 
@@ -76,6 +86,12 @@ int main(int argc, char * argv[]) {
     const uint64_t size_z = nii_input->nz;
     const uint64_t size_time = nii_input->nt;
 
+    if (trial_dur > size_time) {
+        fprintf(stderr, "** -trialdur exceeds the number of input volumes\n");
+        nifti_image_free(nii_input);
+        return 1;
+    }
+
     const uint64_t nr_voxels = size_x * size_y * size_z;
     const uint64_t nr_trials = size_time / trial_dur;
 
@@ -86,10 +102,10 @@ int main(int argc, char * argv[]) {
     nifti_image* nii = copy_nifti_as_float32(nii_input);
     float* nii_data = static_cast<float*>(nii->data);
 
-    // Allocate trial average file
+    // The average contains one full spatial volume per time point in a trial.
     nifti_image* nii_trials = nifti_copy_nim_info(nii);
-    nii_trials->nt = trial_dur;
-    nii_trials->nvox = nr_voxels / nr_trials;
+    nii_trials->nt = nii_trials->dim[4] = trial_dur;
+    nii_trials->nvox = nr_voxels * trial_dur;
     nii_trials->data = calloc(nii_trials->nvox, nii_trials->nbyper);
     float* nii_trials_data = static_cast<float*>(nii_trials->data);
 
